@@ -17,25 +17,33 @@
             flex-direction: column;
             align-items: center;
             justify-content: flex-start;
-            overflow: hidden;
+            overflow-x: hidden;
+            overflow-y: auto;
             font-family: system-ui, -apple-system, sans-serif;
         }
-        /* Вертикальная компоновка: доска повёрнута, управление остаётся под ней. */
+        /* Вертикальная страница, но сама доска остаётся горизонтальной. */
         .board-stage {
             position: relative;
-            flex: 0 0 70vh;
-            flex-basis: 70dvh;
+            flex: 0 0 auto;
             width: 100vw;
-            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            padding-top: max(6px, env(safe-area-inset-top));
         }
         #board-container {
-            position: absolute;
-            left: 50%; top: 50%;
-            width: min(70dvh, 150vw);
+            position: relative;
+            flex: 0 0 auto;
+            width: min(100vw, 90dvh);
             aspect-ratio: 1.5 / 1;
-            transform: translate(-50%, -50%) rotate(90deg);
             background: url('/board.jpg') center/100% 100% no-repeat;
             box-shadow: 0 0 25px rgba(0,0,0,0.8);
+        }
+        #checkers-layer, #zones-layer {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
         }
         /* Зоны клика по треугольникам */
         .point-zone {
@@ -147,7 +155,6 @@
         }
         /* Компактная компоновка на небольших экранах. */
         @media (max-height: 520px) {
-            .board-stage { flex-basis: 66dvh; }
             .hud-bar { gap: 6px; padding: 5px 8px; }
             button { min-height: 34px; padding: 6px 10px; }
         }
