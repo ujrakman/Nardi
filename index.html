@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Длинные нарды</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+        body {
+            margin: 0; padding: 0;
+            background: #111;
+            width: 100vw; height: 100vh;
+            display: flex; align-items: center; justify-content: center;
+            overflow: hidden;
+            font-family: system-ui, -apple-system, sans-serif;
+        }
+        /* Контейнер доски с вашим соотношением сторон 1.5 (3:2) */
+        #board-container {
+            position: relative;
+            aspect-ratio: 1.5 / 1;
+            max-width: 100vw;
+            max-height: 100vh;
+            width: min(100vw, 150vh);
+            height: min(100vh, 66.66vw);
+            background: url('/board.jpg') center/100% 100% no-repeat;
+            box-shadow: 0 0 25px rgba(0,0,0,0.8);
+        }
+        /* Зоны клика по треугольникам */
+        .point-zone {
+            position: absolute;
+            width: 5.5%;
+            height: 40%;
+            transform: translateX(-50%);
+            cursor: pointer;
+            z-index: 10;
+        }
+        .point-zone.bottom { bottom: 3%; }
+        .point-zone.top { top: 3%; }
+        .point-zone.bearoff { height: 42%; width: 5.5%; }
+
+        /* Подсветка доступных шашек и целей */
+        .highlight-src::after {
+            content: ''; position: absolute; inset: 0;
+            border: 2px solid #facc15; border-radius: 8px;
+            background: rgba(250, 204, 21, 0.18);
+        }
+        .highlight-dst::after {
+            content: ''; position: absolute; inset: 0;
+            border: 2px solid #4ade80; border-radius: 8px;
+            background: rgba(74, 222, 128, 0.32);
+            animation: pulse 1.2s infinite;
+        }
+        @keyframes pulse { 0%, 100% { opacity: 0.7; } 50% { opacity: 1; } }
+
+        /* Сами шашки */
+        .checker {
+            position: absolute;
+            width: 4.6%;
+            aspect-ratio: 1 / 1;
+            transform: translate(-50%, -50%);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 5;
+            display: flex; align-items: center; justify-content: center;
+            font-weight: 800; font-size: clamp(10px, 2.2vh, 16px);
+            box-shadow: 0 3px 6px rgba(0,0,0,0.65), inset 0 2px 3px rgba(255,255,255,0.4);
+            transition: all 0.15s ease;
+        }
+        .checker.white {
+            background: radial-gradient(circle at 35% 35%, #ffffff, #d4d4d8);
+            border: 1.5px solid #71717a;
+            color: #18181b;
+        }
+        .checker.black {
+            background: radial-gradient(circle at 35% 35%, #3f3f46, #09090b);
+            border: 1.5px solid #52525b;
+            color: #f4f4f5;
+        }
+        .checker.selected {
+            box-shadow: 0 0 0 3px #facc15, 0 5px 12px rgba(0,0,0,0.9);
+            transform: translate(-50%, -50%) scale(1.12);
+            z-index: 8;
+        }
+
+        /* Плавающая панель управления по центру доски (на перекладине) */
+        .hud-bar {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            display: flex; align-items: center; justify-content: center;
+            flex-wrap: wrap; gap: 8px;
+            max-width: 96%;
+            background: rgba(15, 15, 20, 0.85);
+            backdrop-filter: blur(4px);
+            padding: 6px 14px;
+            border-radius: 20px;
+            border: 1px solid rgba(255,255,255,0.15);
+            z-index: 20;
+            color: #fff;
+            font-size: clamp(11px, 2.3vh, 15px);
+        }
+        .dice-box {
+            display: flex; gap: 6px; font-weight: bold;
+        }
+        .die {
+            width: clamp(24px, 5vh, 34px);
+            height: clamp(24px, 5vh, 34px);
+            background: #fff; color: #111;
+            border-radius: 6px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: clamp(14px, 3vh, 20px);
+            box-shadow: 0 2px 5px rgba(0,0,0,0.5);
+        }
+        #status-text { white-space: nowrap; }
+        button {
+            background: #2563eb; color: #fff; border: none;
+            min-height: 38px;
+            padding: 8px 14px; border-radius: 12px;
+            font-family: inherit; font-weight: 700; line-height: 1.15;
+            cursor: pointer;
+            font-size: clamp(11px, 2.2vh, 14px);
+            transition: transform 0.1s ease, filter 0.15s ease;
+        }
+        button:active:not(:disabled) { transform: scale(0.96); }
+        button:focus-visible { outline: 2px solid #facc15; outline-offset: 2px; }
+        button:disabled { opacity: 0.35; cursor: default; }
+        button.btn-end { background: #16a34a; }
+        button.btn-undo { background: #d97706; }
+        /* Подсказка: именно эту кнопку нужно нажать сейчас */
+        button.attention { animation: attention 1.4s ease-in-out infinite; }
+        @keyframes attention {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0); }
+            50% { box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.55); }
+        }
+        /* Компактная панель на низких экранах, чтобы кнопки остались в одну строку */
+        @media (max-height: 400px) {
+            .hud-bar { gap: 6px; padding: 4px 10px; }
+            button { min-height: 34px; padding: 6px 10px; }
+        }
+
+        /* Подсказка повернуть телефон, если держат вертикально */
+        #rotate-hint {
+            display: none; position: fixed; inset: 0;
+            background: rgba(0,0,0,0.92); color: #fff;
+            z-index: 999; flex-direction: column;
+            align-items: center; justify-content: center;
+            text-align: center; padding: 20px; font-size: 18px;
+        }
+        @media (orientation: portrait) {
+            #rotate-hint { display: flex; }
+        }
+
+        /* Баннер победы */
+        #win-banner {
+            display: none; position: fixed; inset: 0;
+            background: rgba(0,0,0,0.75); z-index: 500;
+            align-items: center; justify-content: center;
+        }
+        .win-card {
+            background: #1f2937; color: #fff;
+            padding: 20px 28px; border-radius: 16px;
+            text-align: center; display: flex; flex-direction: column; gap: 10px;
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+        .win-title { font-size: clamp(18px, 5vh, 28px); font-weight: 800; }
+        .win-sub { font-size: clamp(13px, 3vh, 18px); opacity: 0.85; }
+    </style>
+</head>
+<body>
+
+<div id="rotate-hint">
+    <div style="font-size: 48px; margin-bottom: 12px;">📱🔄</div>
+    <div>Поверните смартфон горизонтально</div>
+</div>
+
+<div id="board-container">
+    <div id="checkers-layer"></div>
+    <div id="zones-layer"></div>
+
+    <div class="hud-bar">
+        <span id="status-text">Подключение...</span>
+        <div class="dice-box">
+            <div class="die" id="die1">-</div>
+            <div class="die" id="die2">-</div>
+        </div>
+        <button id="btnRoll" onclick="send('roll')"
+                title="Бросить кубики" aria-label="Бросить кубики">🎲 Бросок</button>
+        <button id="btnUndo" class="btn-undo" onclick="send('undo')"
+                title="Вернуть доску к началу хода" aria-label="Отменить ходы этого хода">↩️ Отмена</button>
+        <button id="btnEnd" class="btn-end" onclick="send('end_turn')"
+                title="Передать ход сопернику" aria-label="Завершить ход">✅ Готово</button>
+    </div>
+</div>
+
+<script>
+    // Инициализация Telegram Mini App
+    const tg = window.Telegram?.WebApp;
+    if (tg) {
+        tg.ready();
+        tg.expand();
+        if (tg.lockOrientation) tg.lockOrientation(); // Фиксируем горизонтальный режим
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const roomId = params.get("room") || "test";
+    const userId = tg?.initDataUnsafe?.user?.id || Math.floor(Math.random() * 100000);
+
+    // Ваши исправленные координаты 24 пунктов + 2 зон выброса
+    const POINTS = [
+        { id: 0,  x: 88.35, y: 91.47, dir: -1 },
+        { id: 1,  x: 82.01, y: 91.47, dir: -1 },
+        { id: 2,  x: 75.67, y: 91.47, dir: -1 },
+        { id: 3,  x: 69.23, y: 91.47, dir: -1 },
+        { id: 4,  x: 62.78, y: 91.47, dir: -1 },
+        { id: 5,  x: 56.44, y: 91.47, dir: -1 },
+        { id: 6,  x: 43.45, y: 91.47, dir: -1 },
+        { id: 7,  x: 36.90, y: 91.47, dir: -1 },
+        { id: 8,  x: 30.67, y: 91.47, dir: -1 },
+        { id: 9,  x: 24.22, y: 91.47, dir: -1 },
+        { id: 10, x: 17.78, y: 91.47, dir: -1 },
+        { id: 11, x: 11.33, y: 91.47, dir: -1 },
+        { id: 12, x: 11.33, y: 8.17,  dir: 1 },
+        { id: 13, x: 17.99, y: 8.17,  dir: 1 },
+        { id: 14, x: 24.22, y: 8.17,  dir: 1 },
+        { id: 15, x: 30.45, y: 8.17,  dir: 1 },
+        { id: 16, x: 37.00, y: 8.17,  dir: 1 },
+        { id: 17, x: 43.45, y: 8.17,  dir: 1 },
+        { id: 18, x: 56.66, y: 8.17,  dir: 1 },
+        { id: 19, x: 62.78, y: 8.17,  dir: 1 },
+        { id: 20, x: 69.33, y: 8.17,  dir: 1 },
+        { id: 21, x: 75.67, y: 8.17,  dir: 1 },
+        { id: 22, x: 81.79, y: 8.17,  dir: 1 },
+        { id: 23, x: 88.45, y: 8.17,  dir: 1 },
+        { id: 24, x: 95.87, y: 91.47, dir: -1 }, // Зона выброса Белых
+        { id: 25, x: 3.92,  y: 8.17,  dir: 1 }   // Зона выброса Чёрных
+    ];
+
+    let ws = null;
+    let myRole = 0;
+    let state = null;
+    let selectedSrc = null;
+    let winShown = false;
+    let fatalError = false;
+    let reconnectDelay = 1000;
+    let pingTimer = null;
+
+    const CHECKER_H = 4.6 * 1.5;   // высота шашки в % от высоты доски (ширина 4.6% × соотношение 1.5)
+    const STACK_SPAN = 36;         // максимальная высота стопки в % от высоты доски
+    const TOTAL_CHECKERS = 15;
+
+    const checkersLayer = document.getElementById("checkers-layer");
+    const zonesLayer = document.getElementById("zones-layer");
+
+    function setStatus(text) {
+        document.getElementById("status-text").innerText = text;
+    }
+
+    // ---------- Соединение с сервером ----------
+    function connect() {
+        const proto = location.protocol === "https:" ? "wss" : "ws";
+        ws = new WebSocket(`${proto}://${location.host}/ws/${roomId}/${userId}`);
+
+        ws.onopen = () => {
+            reconnectDelay = 1000;
+            clearInterval(pingTimer);
+            // keep-alive, чтобы прокси (Render) не закрывал простаивающее соединение
+            pingTimer = setInterval(() => {
+                if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ action: "ping" }));
+            }, 25000);
+        };
+
+        ws.onmessage = (e) => {
+            const msg = JSON.parse(e.data);
+            if (msg.type === "error") {
+                fatalError = true;
+                setStatus("⚠️ " + msg.msg);
+                return;
+            }
+            if (msg.type === "role") myRole = msg.role;
+            if (msg.type === "state") {
+                state = msg;
+                // Если выбранная ранее шашка больше не может ходить, сбрасываем выделение
+                if (selectedSrc !== null && !state.valid_steps[selectedSrc]) {
+                    selectedSrc = null;
+                }
+                render();
+            }
+        };
+
+        ws.onclose = () => {
+            clearInterval(pingTimer);
+            if (fatalError) return;
+            setStatus("Соединение потеряно, переподключаюсь...");
+            setTimeout(connect, reconnectDelay);
+            reconnectDelay = Math.min(reconnectDelay * 2, 10000);
+        };
+    }
+
+    function send(action, extra = {}) {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ action, ...extra }));
+        }
+    }
+
+    // ---------- Зоны клика ----------
+    // Сервер для выброса всегда использует 24. На доске у Белых зона 24, у Чёрных — 25.
+    function serverToZone(p) {
+        if (p === 24) return state.current_player === 1 ? 24 : 25;
+        return p;
+    }
+
+    const zoneEls = POINTS.map(p => {
+        const z = document.createElement("div");
+        z.className = "point-zone " + (p.y < 50 ? "top" : "bottom") + (p.id >= 24 ? " bearoff" : "");
+        z.style.left = p.x + "%";
+        z.dataset.zone = p.id;
+        z.onclick = () => handleZoneClick(p.id);
+        zonesLayer.appendChild(z);
+        return z;
+    });
+
+    function haptic(kind) {
+        if (!tg?.HapticFeedback) return;
+        if (kind === "select") tg.HapticFeedback.selectionChanged();
+        else tg.HapticFeedback.impactOccurred("light");
+    }
+
+    function handleZoneClick(zone) {
+        if (!state || myRole === 0 || state.winner) return;
+        if (state.current_player !== myRole) return;
+
+        const isTray = zone >= 24;
+        if (isTray && zone !== (myRole === 1 ? 24 : 25)) return; // чужой лоток
+        const idx = isTray ? 24 : zone;
+
+        // Клик по цели для уже выбранной шашки
+        if (selectedSrc !== null && (state.valid_steps[selectedSrc] || []).includes(idx)) {
+            send("step", { src: selectedSrc, dst: idx });
+            selectedSrc = null;
+            haptic("light");
+            render();
+            return;
+        }
+
+        // Выбор шашки
+        if (!isTray && state.valid_steps[idx]) {
+            selectedSrc = (selectedSrc === idx) ? null : idx;
+            haptic("select");
+        } else {
+            selectedSrc = null;
+        }
+        render();
+    }
+
+    // ---------- Отрисовка ----------
+    function drawStack(p, n, colorClass, selectedTop) {
+        const step = n > 1 ? Math.min(CHECKER_H, STACK_SPAN / (n - 1)) : 0;
+        for (let i = 0; i < n; i++) {
+            const el = document.createElement("div");
+            el.className = "checker " + colorClass;
+            el.style.left = p.x + "%";
+            el.style.top = (p.y + p.dir * step * i) + "%";
+            if (i === n - 1) {
+                if (n > 5) el.textContent = n;
+                if (selectedTop) el.classList.add("selected");
+            }
+            checkersLayer.appendChild(el);
+        }
+    }
+
+    function render() {
+        if (!state) return;
+
+        const isMyTurn = state.current_player === myRole && !state.winner;
+        const roleStr = myRole === 1 ? "⚪ Вы" : myRole === -1 ? "⚫ Вы" : "👀";
+        let turnStr;
+        if (state.winner) turnStr = "Игра окончена";
+        else if (!state.guest_joined) turnStr = "Ждём соперника";
+        else if (myRole === 0) turnStr = state.current_player === 1 ? "Ход белых" : "Ход чёрных";
+        else if (!isMyTurn) turnStr = "Ход соперника";
+        else if (state.dice[0] === 0) turnStr = "Нажмите «Бросок»";
+        else if (state.can_end_turn) turnStr = "Нажмите «Готово»";
+        else turnStr = "Выберите шашку";
+        setStatus(`${roleStr} | ${turnStr}`);
+
+        document.getElementById("die1").innerText = state.dice[0] || "-";
+        document.getElementById("die2").innerText = state.dice[1] || "-";
+
+        const rollBtn = document.getElementById("btnRoll");
+        const undoBtn = document.getElementById("btnUndo");
+        const endBtn = document.getElementById("btnEnd");
+
+        rollBtn.disabled = !isMyTurn || state.dice[0] !== 0 || !state.guest_joined;
+        endBtn.disabled = !isMyTurn || !state.can_end_turn;
+        undoBtn.disabled = !isMyTurn || state.dice[0] === 0;
+
+        // Подсказка: подсвечиваем кнопку, которую нужно нажать сейчас
+        rollBtn.classList.toggle("attention", isMyTurn && state.guest_joined && state.dice[0] === 0);
+        endBtn.classList.toggle("attention", isMyTurn && state.can_end_turn);
+
+        // --- Шашки ---
+        checkersLayer.innerHTML = "";
+        let whiteOnBoard = 0, blackOnBoard = 0;
+        for (let i = 0; i < 24; i++) {
+            const v = state.board[i];
+            if (v === 0) continue;
+            if (v > 0) whiteOnBoard += v; else blackOnBoard += -v;
+            drawStack(POINTS[i], Math.abs(v), v > 0 ? "white" : "black", isMyTurn && selectedSrc === i);
+        }
+        // Выброшенные шашки лежат в лотках
+        const whiteOff = TOTAL_CHECKERS - whiteOnBoard;
+        const blackOff = TOTAL_CHECKERS - blackOnBoard;
+        if (whiteOff > 0) drawStack(POINTS[24], whiteOff, "white", false);
+        if (blackOff > 0) drawStack(POINTS[25], blackOff, "black", false);
+
+        // --- Подсветка ---
+        const srcSet = new Set();
+        const dstSet = new Set();
+        if (isMyTurn) {
+            Object.keys(state.valid_steps).forEach(k => srcSet.add(Number(k)));
+            if (selectedSrc !== null) {
+                (state.valid_steps[selectedSrc] || []).forEach(d => dstSet.add(serverToZone(d)));
+            }
+        }
+        zoneEls.forEach(z => {
+            const id = Number(z.dataset.zone);
+            z.classList.toggle("highlight-src", srcSet.has(id));
+            z.classList.toggle("highlight-dst", dstSet.has(id));
+        });
+
+        // --- Победа ---
+        if (state.winner && !winShown) {
+            winShown = true;
+            showWin();
+        }
+    }
+
+    function showWin() {
+        const winName = state.winner === 1 ? "Белые" : "Чёрные";
+        const types = {
+            oin: "Оин (1 очко)",
+            mars: "Марс (2 очка)",
+            koks: "Кокс (3 очка)"
+        };
+        let title = `${winName} победили!`;
+        if (myRole === state.winner) title = "🎉 Вы выиграли!";
+        else if (myRole === -state.winner) title = "Вы проиграли";
+
+        document.getElementById("win-title").innerText = title;
+        document.getElementById("win-sub").innerText =
+            `${winName} · ${types[state.win_type] || ""}`;
+        document.getElementById("win-banner").style.display = "flex";
+
+        if (tg?.HapticFeedback) {
+            tg.HapticFeedback.notificationOccurred(myRole === state.winner ? "success" : "warning");
+        }
+    }
+
+    function closeWin() {
+        document.getElementById("win-banner").style.display = "none";
+    }
+
+    connect();
+</script>
+
+<div id="win-banner">
+    <div class="win-card">
+        <div id="win-title" class="win-title"></div>
+        <div id="win-sub" class="win-sub"></div>
+        <button onclick="closeWin()">Закрыть</button>
+    </div>
+</div>
+
+</body>
+</html>
