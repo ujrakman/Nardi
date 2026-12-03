@@ -7,22 +7,33 @@
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <style>
         * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+        html, body { width: 100%; height: 100%; }
         body {
             margin: 0; padding: 0;
             background: #111;
-            width: 100vw; height: 100vh;
-            display: flex; align-items: center; justify-content: center;
+            min-height: 100vh;
+            min-height: 100dvh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-start;
             overflow: hidden;
             font-family: system-ui, -apple-system, sans-serif;
         }
-        /* Контейнер доски с вашим соотношением сторон 1.5 (3:2) */
-        #board-container {
+        /* Вертикальная компоновка: доска повёрнута, управление остаётся под ней. */
+        .board-stage {
             position: relative;
+            flex: 0 0 70vh;
+            flex-basis: 70dvh;
+            width: 100vw;
+            overflow: hidden;
+        }
+        #board-container {
+            position: absolute;
+            left: 50%; top: 50%;
+            width: min(70dvh, 150vw);
             aspect-ratio: 1.5 / 1;
-            max-width: 100vw;
-            max-height: 100vh;
-            width: min(100vw, 150vh);
-            height: min(100vh, 66.66vw);
+            transform: translate(-50%, -50%) rotate(90deg);
             background: url('/board.jpg') center/100% 100% no-repeat;
             box-shadow: 0 0 25px rgba(0,0,0,0.8);
         }
@@ -83,23 +94,25 @@
             z-index: 8;
         }
 
-        /* Плавающая панель управления по центру доски (на перекладине) */
+        /* Панель управления расположена отдельно, под игровой доской. */
         .hud-bar {
-            position: absolute;
-            top: 50%; left: 50%;
-            transform: translate(-50%, -50%);
-            display: flex; align-items: center; justify-content: center;
-            flex-wrap: wrap; gap: 8px;
-            max-width: 96%;
-            background: rgba(15, 15, 20, 0.85);
-            backdrop-filter: blur(4px);
-            padding: 6px 14px;
-            border-radius: 20px;
-            border: 1px solid rgba(255,255,255,0.15);
-            z-index: 20;
+            position: relative;
+            width: min(96vw, 560px);
+            flex: 1 1 auto;
+            min-height: 0;
+            display: flex; align-content: flex-start;
+            align-items: center; justify-content: center;
+            flex-wrap: wrap; gap: 9px;
+            margin: 0 auto;
+            padding: 10px 12px max(12px, env(safe-area-inset-bottom));
+            background: rgba(15, 15, 20, 0.96);
             color: #fff;
             font-size: clamp(11px, 2.3vh, 15px);
+            z-index: 20;
         }
+        #status-text { flex: 1 0 100%; text-align: center; white-space: normal; }
+        .dice-box { justify-content: center; }
+        .hud-bar button { flex: 1 1 auto; min-width: 88px; }
         .dice-box {
             display: flex; gap: 6px; font-weight: bold;
         }
@@ -112,7 +125,6 @@
             font-size: clamp(14px, 3vh, 20px);
             box-shadow: 0 2px 5px rgba(0,0,0,0.5);
         }
-        #status-text { white-space: nowrap; }
         button {
             background: #2563eb; color: #fff; border: none;
             min-height: 38px;
@@ -133,22 +145,15 @@
             0%, 100% { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0); }
             50% { box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.55); }
         }
-        /* Компактная панель на низких экранах, чтобы кнопки остались в одну строку */
-        @media (max-height: 400px) {
-            .hud-bar { gap: 6px; padding: 4px 10px; }
+        /* Компактная компоновка на небольших экранах. */
+        @media (max-height: 520px) {
+            .board-stage { flex-basis: 66dvh; }
+            .hud-bar { gap: 6px; padding: 5px 8px; }
             button { min-height: 34px; padding: 6px 10px; }
         }
-
-        /* Подсказка повернуть телефон, если держат вертикально */
-        #rotate-hint {
-            display: none; position: fixed; inset: 0;
-            background: rgba(0,0,0,0.92); color: #fff;
-            z-index: 999; flex-direction: column;
-            align-items: center; justify-content: center;
-            text-align: center; padding: 20px; font-size: 18px;
-        }
-        @media (orientation: portrait) {
-            #rotate-hint { display: flex; }
+        @media (max-width: 360px) {
+            .hud-bar { gap: 6px; padding-left: 6px; padding-right: 6px; }
+            .hud-bar button { min-width: 76px; padding-left: 7px; padding-right: 7px; }
         }
 
         /* Баннер победы */
@@ -169,28 +174,25 @@
 </head>
 <body>
 
-<div id="rotate-hint">
-    <div style="font-size: 48px; margin-bottom: 12px;">📱🔄</div>
-    <div>Поверните смартфон горизонтально</div>
+<div class="board-stage">
+    <div id="board-container">
+        <div id="checkers-layer"></div>
+        <div id="zones-layer"></div>
+    </div>
 </div>
 
-<div id="board-container">
-    <div id="checkers-layer"></div>
-    <div id="zones-layer"></div>
-
-    <div class="hud-bar">
-        <span id="status-text">Подключение...</span>
-        <div class="dice-box">
-            <div class="die" id="die1">-</div>
-            <div class="die" id="die2">-</div>
-        </div>
-        <button id="btnRoll" onclick="send('roll')"
-                title="Бросить кубики" aria-label="Бросить кубики">🎲 Бросок</button>
-        <button id="btnUndo" class="btn-undo" onclick="send('undo')"
-                title="Вернуть доску к началу хода" aria-label="Отменить ходы этого хода">↩️ Отмена</button>
-        <button id="btnEnd" class="btn-end" onclick="send('end_turn')"
-                title="Передать ход сопернику" aria-label="Завершить ход">✅ Готово</button>
+<div class="hud-bar">
+    <span id="status-text">Подключение...</span>
+    <div class="dice-box">
+        <div class="die" id="die1">-</div>
+        <div class="die" id="die2">-</div>
     </div>
+    <button id="btnRoll" onclick="send('roll')"
+            title="Бросить кубики" aria-label="Бросить кубики">🎲 Бросок</button>
+    <button id="btnUndo" class="btn-undo" onclick="send('undo')"
+            title="Вернуть доску к началу хода" aria-label="Отменить ходы этого хода">↩️ Отмена</button>
+    <button id="btnEnd" class="btn-end" onclick="send('end_turn')"
+            title="Передать ход сопернику" aria-label="Завершить ход">✅ Готово</button>
 </div>
 
 <script>
@@ -199,7 +201,7 @@
     if (tg) {
         tg.ready();
         tg.expand();
-        if (tg.lockOrientation) tg.lockOrientation(); // Фиксируем горизонтальный режим
+        // Не блокируем ориентацию: интерфейс рассчитан на вертикальный экран.
     }
 
     const params = new URLSearchParams(window.location.search);
