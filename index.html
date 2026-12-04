@@ -120,6 +120,19 @@
             transform: translate(-50%, -50%) scale(1.12);
             z-index: 8;
         }
+        /* Летящая шашка: временный кружок, который едет из пункта в пункт */
+        .checker.ghost {
+            z-index: 9;
+            opacity: 0.95;
+            transition: left 0.22s ease, top 0.22s ease, opacity 0.15s ease 0.12s;
+        }
+        /* Тонировка дома: лёгкая подсветка квадрантов, куда вести шашки */
+        #home-layer { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+        .home-zone {
+            position: absolute; border-radius: calc(var(--u) * 2);
+            border: 1px dashed rgba(255, 236, 179, 0.22);
+            background: rgba(255, 236, 179, 0.05);
+        }
 
         /* Строка состояния — в верхней деревянной части доски (y = 1.6…8% по markup.json). */
         #status-text {
@@ -137,6 +150,35 @@
         /* Кнопка «Онлайн» — в нижнем ряду, где раньше была «Готово»: ход теперь передаётся сам */
         #online-btn {
             background: #334155;
+        }
+
+        /* Приближение доски: кнопка в левом верхнем углу */
+        #zoom-btn {
+            left: 1.4%; top: 1.6%; width: 6%; height: 6.4%;
+            padding: 0;
+            border-radius: calc(var(--u) * 2);
+            font-size: calc(var(--u) * 3.2);
+            background: rgba(12, 9, 6, 0.55);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+        }
+        #zoom-btn.active { background: #facc15; color: #1a120b; }
+        #stage { transition: transform 0.2s ease; }
+
+        /* Полоска-таймер в строке состояния: сколько ещё работает «Отмена» */
+        #undo-timer {
+            position: absolute; left: 0; bottom: 0; height: 3px; width: 0;
+            background: #facc15; border-radius: 2px; opacity: 0;
+        }
+        #undo-timer.run { animation: drain 1.2s linear forwards; opacity: 1; }
+        @keyframes drain { from { width: 100%; } to { width: 0%; } }
+
+        .sheet h4 {
+            margin: 10px 0 2px; font-size: 12px; text-transform: uppercase;
+            letter-spacing: 0.04em; opacity: 0.55; font-weight: 700;
+        }
+        #history {
+            font-size: 13px; line-height: 1.5; opacity: 0.8;
+            max-height: 26vh; overflow-y: auto; word-break: break-word;
         }
 
         /* Панель «кто онлайн» */
@@ -217,6 +259,7 @@
             transition: opacity 0.2s ease;
         }
         .die.empty { opacity: 0.4; }
+        .die.used { opacity: 0.35; }
         .pip {
             border-radius: 50%;
             background: #17130f;
@@ -280,11 +323,14 @@
         }
         .win-title { font-size: clamp(18px, 5vh, 28px); font-weight: 800; }
         .win-sub { font-size: clamp(13px, 3vh, 18px); opacity: 0.85; }
+        .win-actions { display: flex; gap: 10px; margin-top: 4px; }
         .win-card button {
-            background: #2563eb; color: #fff; border: none; border-radius: 12px;
-            min-height: 40px; padding: 8px 16px; font-family: inherit; font-weight: 700;
+            flex: 1; background: #2563eb; color: #fff; border: none; border-radius: 12px;
+            min-height: 44px; padding: 10px 16px; font-family: inherit; font-weight: 700;
             font-size: 15px; cursor: pointer;
         }
+        .win-card .win-again { background: #16a34a; }
+        .win-card .win-close { background: #374151; }
     </style>
 </head>
 <body>
@@ -293,11 +339,12 @@
 
 <div id="stage">
     <div id="board">
+        <div id="home-layer"></div>
         <div id="checkers-layer"></div>
         <div id="zones-layer"></div>
     </div>
 
-    <div id="status-text">Подключение…</div>
+    <div id="status-text">Подключение…<span id="undo-timer"></span></div>
 
     <div class="dice-box">
         <div class="die empty" id="die1"></div>
@@ -309,6 +356,7 @@
     <button id="btnUndo" class="ctl" onclick="send('undo')"
             title="Вернуть доску к началу хода" aria-label="Отменить ходы этого хода">↩️ Отмена</button>
     <button id="online-btn" class="ctl" onclick="openOnline()" title="Кто сейчас в игре">👥 0</button>
+    <button id="zoom-btn" class="ctl" onclick="toggleZoom()" title="Приблизить доску">⤢</button>
 </div>
 
 <script>
@@ -471,13 +519,45 @@
         return z;
     });
 
-    function haptic(kind) {
-        if (!tg?.HapticFeedback) return;
+    // Тонировка домов: у белых — нижний правый квадрант, у чёрных — верхний левый
+    (function buildHomes() {
+        const layer = document.getElementById("home-layer");
+        if (!layer) return;
+        for (const [left, top] of [[53.5, 50], [8.5, 24]]) {
+            const zone = document.createElement("div");
+            zone.className = "home-zone";
+            zone.style.left = left + "%";
+            zone.style.top = top + "%";
+            zone.style.width = "38.2%";
+            zone.style.height = "26%";
+            layer.appendChild(zone);
+        }
+    })();
+
+    // Перелёт шашки: временный кружок едет из исходного пункта в пункт назначения
+    function animateMove(move) {
+        const src = POINTS[move.src];
+        const zone = move.dst === 24 ? (move.by === 1 ? 24 : 25) : move.dst;
+        const dst = POINTS[zone];
+        if (!src || !dst) return;
+        const ghost = document.createElement("div");
+        ghost.className = "checker ghost " + (move.by === 1 ? "white" : "black");
+        ghost.style.left = src.x + "%";
+        ghost.style.top = src.y + "%";
+        checkersLayer.appendChild(ghost);
+        void ghost.offsetWidth;
+        ghost.style.left = dst.x + "%";
+        ghost.style.top = dst.y + "%";
+        setTimeout(() => ghost.remove(), 320);
+    }
+
+    function haptic(kind) {        if (!tg?.HapticFeedback) return;
         if (kind === "select") tg.HapticFeedback.selectionChanged();
         else tg.HapticFeedback.impactOccurred("light");
     }
 
     function handleZoneClick(zone) {
+        if (Date.now() < suppressClickUntil) return;  // только что двигали доску — это не ход
         if (!state || myRole === 0 || state.winner) return;
         if (state.current_player !== myRole) return;
 
@@ -633,6 +713,8 @@
         if (!state) return;
 
         const isMyTurn = state.current_player === myRole && !state.winner;
+        const myNick = myRole === 1 ? state.names?.white : state.names?.black;
+        const oppNick = myRole === 1 ? state.names?.black : state.names?.white;
 
         // --- Звуки ---
         const diceSig = state.dice[0] * 10 + state.dice[1];
@@ -643,7 +725,8 @@
         const moveSig = state.last_move
             ? `${state.last_move.src}-${state.last_move.dst}-${state.last_move.by}`
             : "";
-        if (moveSig && moveSig !== lastMoveSig) SoundFX.move();
+        const isNewMove = Boolean(moveSig) && moveSig !== lastMoveSig;
+        if (isNewMove) SoundFX.move();
         lastMoveSig = moveSig;
         if (isMyTurn && wasMyTurn === false) SoundFX.turn();
         wasMyTurn = isMyTurn;
@@ -652,14 +735,33 @@
         if (state.winner) turnStr = "Игра окончена";
         else if (!state.guest_joined) turnStr = "Ждём соперника";
         else if (myRole === 0) turnStr = state.current_player === 1 ? "Ход белых" : "Ход чёрных";
-        else if (!isMyTurn) turnStr = "Ход соперника";
+        else if (!isMyTurn) turnStr = oppNick ? `Ход ${oppNick}` : "Ход соперника";
         else if (state.dice[0] === 0) turnStr = "Нажмите «Бросок»";
         else if (state.can_end_turn) turnStr = "Ход переходит сопернику…";
         else turnStr = "Выберите шашку";
-        setStatus(`${roleStr} · ${turnStr}`);
+
+        const myScore = myRole === 1 ? state.score?.white : state.score?.black;
+        const oppScore = myRole === 1 ? state.score?.black : state.score?.white;
+        const scoreStr = (myScore || oppScore) ? ` · ${myScore || 0}:${oppScore || 0}` : "";
+        setStatus(`${roleStr} · ${turnStr}${scoreStr}`);
 
         renderDie(document.getElementById("die1"), state.dice[0]);
         renderDie(document.getElementById("die2"), state.dice[1]);
+        // Уже сыгранные зари гаснут: сразу видно, что осталось
+        const left = (state.used_dice || []).slice();
+        for (const id of ["die1", "die2"]) {
+            const el = document.getElementById(id);
+            el.classList.remove("used");
+        }
+        for (const id of ["die1", "die2"]) {
+            const el = document.getElementById(id);
+            const value = id === "die1" ? state.dice[0] : state.dice[1];
+            const idx = left.indexOf(value);
+            if (value && idx !== -1) {
+                left.splice(idx, 1);
+                el.classList.add("used");
+            }
+        }
 
         const rollBtn = document.getElementById("btnRoll");
         const undoBtn = document.getElementById("btnUndo");
@@ -709,11 +811,37 @@
             const el = zoneEls.find(z => Number(z.dataset.zone) === zone);
             if (el) el.classList.add("last-move");
         }
+        if (isNewMove) animateMove(state.last_move);
+
+        // Полоска-таймер: сколько ещё можно нажать «Отмена» до авто-перехода
+        const timer = document.getElementById("undo-timer");
+        if (timer) {
+            const running = isMyTurn && state.can_end_turn && state.dice[0] !== 0;
+            if (running && !timer.classList.contains("run")) {
+                timer.classList.remove("run");
+                void timer.offsetWidth;
+                timer.classList.add("run");
+            } else if (!running) {
+                timer.classList.remove("run");
+            }
+        }
+
+        // Журнал последних ходов (виден в панели «Онлайн»)
+        const histEl = document.getElementById("history");
+        if (histEl) {
+            const rows = (state.history || []).slice(-8).reverse();
+            histEl.textContent = rows.length ? rows.join("  ·  ") : "—";
+        }
 
         // --- Победа ---
         if (state.winner && !winShown) {
             winShown = true;
             showWin();
+        }
+        if (!state.winner && winShown) {
+            // начали новую партию — баннер убираем
+            winShown = false;
+            closeWin();
         }
     }
 
@@ -742,6 +870,54 @@
     function closeWin() {
         document.getElementById("win-banner").style.display = "none";
     }
+
+    function rematch() {
+        send("rematch");
+        closeWin();
+    }
+
+    // ---------- Приближение доски ----------
+    let zoomed = false;
+    let panX = 0;
+    let dragStart = null;
+    let suppressClickUntil = 0;
+
+    function applyZoom() {
+        if (!zoomed) {
+            stage.style.transform = "";
+            stage.style.zIndex = "";
+            return;
+        }
+        const scale = Math.min(1.9, window.innerHeight / stage.clientHeight);
+        const maxPan = Math.max(0, (stage.clientWidth * scale - window.innerWidth) / 2);
+        panX = Math.max(-maxPan, Math.min(maxPan, panX));
+        stage.style.transform = `scale(${scale}) translate(${panX / scale}px, 0)`;
+        stage.style.zIndex = "50";
+    }
+
+    function toggleZoom() {
+        zoomed = !zoomed;
+        panX = 0;
+        document.getElementById("zoom-btn").classList.toggle("active", zoomed);
+        applyZoom();
+    }
+
+    stage.addEventListener("pointerdown", (e) => {
+        if (!zoomed) return;
+        dragStart = { x: e.clientX, panX };
+    });
+    stage.addEventListener("pointermove", (e) => {
+        if (!zoomed || !dragStart) return;
+        panX = dragStart.panX + (e.clientX - dragStart.x);
+        applyZoom();
+    });
+    window.addEventListener("pointerup", (e) => {
+        if (zoomed && dragStart && Math.abs(e.clientX - dragStart.x) > 8) {
+            // это было перетаскивание, а не нажатие по пункту
+            suppressClickUntil = Date.now() + 300;
+        }
+        dragStart = null;
+    });
 
     // ---------- Кто онлайн и приглашения ----------
     let lobbyWs = null;
@@ -871,7 +1047,10 @@
     <div class="win-card">
         <div id="win-title" class="win-title"></div>
         <div id="win-sub" class="win-sub"></div>
-        <button onclick="closeWin()">Закрыть</button>
+        <div class="win-actions">
+            <button class="win-again" onclick="rematch()">🔁 Реванш</button>
+            <button class="win-close" onclick="closeWin()">Закрыть</button>
+        </div>
     </div>
 </div>
 
@@ -879,6 +1058,8 @@
     <div class="sheet">
         <h3>Кто сейчас в игре</h3>
         <div id="players">Пока никого…</div>
+        <h4>Последние ходы</h4>
+        <div id="history">—</div>
         <button class="close" id="sound-toggle" onclick="toggleSound()">🔊 Звук включён</button>
         <button class="close" onclick="closeOnline()">Закрыть</button>
     </div>
