@@ -50,6 +50,26 @@ class GameRoom:
         self.turn_start_board = []
         self.last_move: Optional[dict] = None
         self.auto_end_task: Optional[asyncio.Task] = None
+        self.score = {1: 0, -1: 0}          # очки матча: оин 1, марс 2, кокс 3
+        self.settled = False                # очки за текущую партию уже начислены
+        self.names = {1: "", -1: ""}        # имена игроков для строки состояния
+        self.history: List[str] = []        # последние ходы для журнала
+
+    def settle(self) -> None:
+        """Начисляет очки за законченную партию (один раз)."""
+        if self.game.winner is None or self.settled:
+            return
+        points = {"oin": 1, "mars": 2, "koks": 3}.get(self.game.win_type or "", 1)
+        self.score[self.game.winner] += points
+        self.settled = True
+
+    def reset_game(self) -> None:
+        """Новая партия в той же комнате: счёт матча сохраняется."""
+        self.game = LongNardyGame()
+        self.last_move = None
+        self.turn_start_board = []
+        self.settled = False
+        self.history = []
 
     def cancel_auto_end(self) -> None:
         """Отменяет отложенную передачу хода (например, если игрок нажал «Отмена»)."""
@@ -96,6 +116,10 @@ class GameRoom:
             "win_type": self.game.win_type,
             "guest_joined": self.guest_id is not None,
             "last_move": self.last_move,
+            "used_dice": self.game.used_dice(),
+            "score": {"white": self.score[1], "black": self.score[-1]},
+            "names": {"white": self.names[1], "black": self.names[-1]},
+            "history": self.history[-12:],
         }
         msg = json.dumps(state)
         for ws in list(self.sockets.values()):
@@ -578,6 +602,11 @@ async def ws_endpoint(websocket: WebSocket, room_id: str, user_id: int):
     role = room.get_role(user_id)
     room.sockets[user_id] = websocket
 
+    if role in (1, -1):
+        player = lobby.users.get(user_id)
+        if player and player.get("name"):
+            room.names[role] = player["name"]
+
     await websocket.send_text(json.dumps({"type": "role", "role": role}))
     await room.broadcast()
 
@@ -614,6 +643,9 @@ async def ws_endpoint(websocket: WebSocket, room_id: str, user_id: int):
                     continue
                 if room.game.make_step(src_pos, dst_pos):
                     room.last_move = {"src": src_pos, "dst": dst_pos, "by": room.game.current_player}
+                    room.settle()
+                    who = "⚪" if room.game.current_player == 1 else "⚫"
+                    room.history.append(f"{who} {src_pos}→{dst_pos}")
                     await room.broadcast()
                     if room.game.winner is None and room.game.is_turn_complete():
                         # короткая пауза, чтобы игрок успел нажать «Отмена»
@@ -628,7 +660,7 @@ async def ws_endpoint(websocket: WebSocket, room_id: str, user_id: int):
                 room.game.current_turn_steps = []
                 moves = get_legal_moves(room.game._to_relative_board(), saved_dice, head_exception=is_first)
                 room.game.available_sequences = [
-                    [(room.game._rel_to_global_pos(s), room.game._rel_to_global_pos(d)) for s, d in p]
+                    [(room.game._rel_to_global_pos(s), room.game._rel_to_global_pos(d), die) for s, d, die in p]
                     for p, _ in moves
                 ]
                 await room.broadcast()
@@ -636,6 +668,10 @@ async def ws_endpoint(websocket: WebSocket, room_id: str, user_id: int):
             elif action == "end_turn" and room.game.is_turn_complete():
                 room.cancel_auto_end()
                 room.game.end_turn()
+                await room.broadcast()
+
+            elif action == "rematch" and room.game.winner is not None:
+                room.reset_game()
                 await room.broadcast()
 
     except WebSocketDisconnect:
