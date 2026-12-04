@@ -1,3 +1,8 @@
-fastapi
-uvicorn[standard]
-aiogram>=3.4,<4
+# Версии закреплены намеренно: без пиннинга Render при каждой пересборке
+# ставит самые свежие релизы. 2026-12-04 так и случилось — вышел
+# opentelemetry-api 1.46.0, в нём get_logger() стал keyword-only, а FastAPI
+# 0.165.1 зовёт его по-старому. Итог: 500 на каждом запросе.
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
+aiogram==3.34.0
+opentelemetry-api==1.45.0
