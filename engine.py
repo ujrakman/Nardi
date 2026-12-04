@@ -58,7 +58,7 @@ def get_legal_moves(
         curr_board: List[int],
         rem_dice: List[int],
         head_used: int,
-        path: List[Tuple[int, int]],
+        path: List[Tuple[int, int, int]],
         used_sum: int
     ):
         if not rem_dice:
@@ -85,7 +85,7 @@ def get_legal_moves(
                 if curr_board[dst] >= 0:
                     curr_board[src] -= 1
                     curr_board[dst] += 1
-                    dfs(curr_board, next_dice, new_head_used, path + [(src, dst)], used_sum + die)
+                    dfs(curr_board, next_dice, new_head_used, path + [(src, dst, die)], used_sum + die)
                     curr_board[dst] -= 1
                     curr_board[src] += 1
                     moved = True
@@ -95,7 +95,7 @@ def get_legal_moves(
                 is_furthest = all(curr_board[i] <= 0 for i in range(18, src))
                 if dst == 24 or (dst > 24 and is_furthest):
                     curr_board[src] -= 1
-                    dfs(curr_board, next_dice, new_head_used, path + [(src, 24)], used_sum + die)
+                    dfs(curr_board, next_dice, new_head_used, path + [(src, 24, die)], used_sum + die)
                     curr_board[src] += 1
                     moved = True
 
@@ -194,8 +194,8 @@ class LongNardyGame:
         self.available_sequences = []
         for path, _ in raw_moves:
             global_path = [
-                (self._rel_to_global_pos(src), self._rel_to_global_pos(dst))
-                for src, dst in path
+                (self._rel_to_global_pos(src), self._rel_to_global_pos(dst), die)
+                for src, dst, die in path
             ]
             self.available_sequences.append(global_path)
 
@@ -210,7 +210,7 @@ class LongNardyGame:
 
         for seq in self.available_sequences:
             if len(seq) > step_idx:
-                src, dst = seq[step_idx]
+                src, dst, _die = seq[step_idx]
                 valid_moves.setdefault(src, set()).add(dst)
 
         return {k: sorted(list(v)) for k, v in valid_moves.items()}
@@ -223,20 +223,31 @@ class LongNardyGame:
         if src not in valid_next or dst not in valid_next[src]:
             return False
 
+        # Какой зарью сыгран шаг — видно из маршрута; при неоднозначности
+        # (например, выброс с перебором) берём первый подходящий.
+        step_idx = len(self.current_turn_steps)
+        candidates = [
+            seq for seq in self.available_sequences
+            if len(seq) > step_idx and seq[step_idx][0] == src and seq[step_idx][1] == dst
+        ]
+        die = candidates[0][step_idx][2]
+
         self.board[src] -= self.current_player
         if dst != 24:
             self.board[dst] += self.current_player
 
-        self.current_turn_steps.append((src, dst))
+        self.current_turn_steps.append((src, dst, die))
 
-        step_idx = len(self.current_turn_steps)
         self.available_sequences = [
-            seq for seq in self.available_sequences
-            if seq[:step_idx] == self.current_turn_steps
+            seq for seq in candidates if seq[step_idx][2] == die
         ]
 
         self._check_win_condition()
         return True
+
+    def used_dice(self) -> List[int]:
+        """Зари, уже сыгранные в этом ходу (для затемнения кубиков)."""
+        return [step[2] for step in self.current_turn_steps]
 
     def is_turn_complete(self) -> bool:
         """Проверяет, завершил ли игрок все обязательные перемещения за этот ход."""
