@@ -48,6 +48,31 @@ class GameRoom:
         self.game = LongNardyGame()
         self.sockets: Dict[int, WebSocket] = {}  # tg_user_id -> WebSocket
         self.turn_start_board = []
+        self.auto_end_task: Optional[asyncio.Task] = None
+
+    def cancel_auto_end(self) -> None:
+        """Отменяет отложенную передачу хода (например, если игрок нажал «Отмена»)."""
+        if self.auto_end_task is not None and not self.auto_end_task.done():
+            self.auto_end_task.cancel()
+        self.auto_end_task = None
+
+    def schedule_auto_end(self, delay: float = 1.2) -> None:
+        """Когда зари израсходованы, ход передаётся сам — кнопки «Готово» больше нет."""
+        self.cancel_auto_end()
+        self.auto_end_task = asyncio.create_task(self._auto_end_after(delay))
+
+    async def _auto_end_after(self, delay: float) -> None:
+        try:
+            await asyncio.sleep(delay)
+        except asyncio.CancelledError:
+            return
+        if (
+            self.game.winner is None
+            and self.game.dice != (0, 0)
+            and self.game.is_turn_complete()
+        ):
+            self.game.end_turn()
+            await self.broadcast()
 
     def get_role(self, user_id: int) -> int:
         if user_id == self.owner_id:
@@ -575,6 +600,9 @@ async def ws_endpoint(websocket: WebSocket, room_id: str, user_id: int):
                 room.game.roll_dice()
                 room.turn_start_board = list(room.game.board)
                 await room.broadcast()
+                # ходов нет вовсе — ход передаётся сам, кнопки «Готово» больше нет
+                if room.game.is_turn_complete():
+                    room.schedule_auto_end(2.0)
 
             elif action == "step":
                 try:
@@ -583,8 +611,12 @@ async def ws_endpoint(websocket: WebSocket, room_id: str, user_id: int):
                     continue
                 if room.game.make_step(src_pos, dst_pos):
                     await room.broadcast()
+                    if room.game.winner is None and room.game.is_turn_complete():
+                        # короткая пауза, чтобы игрок успел нажать «Отмена»
+                        room.schedule_auto_end(1.2)
 
             elif action == "undo" and room.game.current_turn_steps:
+                room.cancel_auto_end()
                 room.game.board = list(room.turn_start_board)
                 saved_dice = room.game.dice
                 is_first = room.game.turn_number <= 2
@@ -597,6 +629,7 @@ async def ws_endpoint(websocket: WebSocket, room_id: str, user_id: int):
                 await room.broadcast()
 
             elif action == "end_turn" and room.game.is_turn_complete():
+                room.cancel_auto_end()
                 room.game.end_turn()
                 await room.broadcast()
 
