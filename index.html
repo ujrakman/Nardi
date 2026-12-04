@@ -42,8 +42,18 @@
             width: min(100vw, 640px, calc(100vh * 0.787));
             width: min(100vw, 640px, calc(100dvh * 0.787));
             aspect-ratio: 1703 / 2164;
-            background: url('/board.jpg') center/100% 100% no-repeat;
         }
+
+        /* Сама доска: фото, шашки и зоны. Для чёрных поворачивается на 180°,
+           чтобы играть «от себя» — дом и лоток оказываются справа внизу. */
+        #board {
+            position: absolute;
+            inset: 0;
+            background: url('/board.jpg') center/100% 100% no-repeat;
+            transition: transform 0.45s ease;
+            will-change: transform;
+        }
+        #board.flipped { transform: rotate(180deg); }
 
         #checkers-layer, #zones-layer {
             position: absolute;
@@ -107,7 +117,7 @@
         /* Строка состояния — в верхней деревянной части доски (y = 1.6…8% по markup.json). */
         #status-text {
             position: absolute;
-            left: 8%; right: 8%; top: 1.6%; height: 6.4%;
+            left: 8%; right: 24%; top: 1.6%; height: 6.4%;
             display: flex; align-items: center; justify-content: center;
             overflow: hidden; text-align: center; white-space: nowrap; text-overflow: ellipsis;
             color: #f8f3ea; font-size: calc(var(--u) * 2.9); font-weight: 600;
@@ -115,6 +125,79 @@
             border: 1px solid rgba(255, 255, 255, 0.12);
             border-radius: calc(var(--u) * 3);
             z-index: 30;
+        }
+
+        /* Кнопка «Онлайн» — правый верхний угол сцены, рядом со строкой состояния */
+        #online-btn {
+            position: absolute;
+            left: 78%; right: 6%; top: 1.6%; height: 6.4%;
+            z-index: 30;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: calc(var(--u) * 3);
+            background: rgba(12, 9, 6, 0.55);
+            color: #f8f3ea;
+            font-family: inherit; font-weight: 700;
+            font-size: calc(var(--u) * 2.9);
+            display: flex; align-items: center; justify-content: center;
+        }
+
+        /* Панель «кто онлайн» */
+        #online-panel {
+            position: fixed; inset: 0; z-index: 400; display: none;
+            align-items: flex-end; justify-content: center;
+            background: rgba(0, 0, 0, 0.55);
+        }
+        #online-panel.open { display: flex; }
+        .sheet {
+            width: min(100vw, 520px); max-height: 80vh;
+            background: #1c1712; color: #f5efe6;
+            border-radius: 16px 16px 0 0; padding: 14px 14px 20px;
+            display: flex; flex-direction: column; gap: 8px;
+            font-size: 15px; overflow-y: auto;
+        }
+        .sheet h3 { margin: 0 0 6px; font-size: 17px; }
+        .player-row {
+            display: flex; align-items: center; justify-content: space-between; gap: 10px;
+            padding: 9px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .player-row .name { font-weight: 600; }
+        .player-row .status { font-size: 12px; opacity: 0.6; }
+        .player-row button {
+            background: #2563eb; color: #fff; border: none; border-radius: 10px;
+            padding: 8px 14px; font-weight: 700; font-family: inherit; font-size: 14px;
+        }
+        .player-row button:disabled { opacity: 0.35; }
+        .sheet .close {
+            background: transparent; color: #cbbfb0;
+            border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 10px;
+            padding: 11px; font-family: inherit; font-weight: 600; font-size: 15px;
+        }
+
+        /* Окно входящего приглашения */
+        #challenge {
+            position: fixed; inset: 0; z-index: 450; display: none;
+            align-items: center; justify-content: center;
+            background: rgba(0, 0, 0, 0.6);
+        }
+        #challenge.open { display: flex; }
+        .challenge-card {
+            background: #1f2937; color: #fff; border-radius: 16px; padding: 20px;
+            width: min(90vw, 340px); text-align: center;
+            display: flex; flex-direction: column; gap: 12px;
+        }
+        .challenge-card .row { display: flex; gap: 10px; }
+        .challenge-card button {
+            flex: 1; padding: 12px; border: none; border-radius: 12px;
+            font-weight: 700; font-family: inherit; font-size: 15px;
+        }
+        #accept { background: #16a34a; color: #fff; }
+        #decline { background: #374151; color: #fff; }
+
+        #toast {
+            position: fixed; left: 50%; bottom: 14%; transform: translateX(-50%);
+            background: rgba(20, 16, 12, 0.94); color: #fff;
+            padding: 10px 16px; border-radius: 12px; font-size: 14px;
+            z-index: 460; display: none; max-width: 80vw; text-align: center;
         }
 
         /* Кубики — на деревянной части сверху (33.4…66.8% по ширине). */
@@ -198,8 +281,10 @@
 <div id="backdrop"></div>
 
 <div id="stage">
-    <div id="checkers-layer"></div>
-    <div id="zones-layer"></div>
+    <div id="board">
+        <div id="checkers-layer"></div>
+        <div id="zones-layer"></div>
+    </div>
 
     <div id="status-text">Подключение…</div>
 
@@ -214,6 +299,8 @@
             title="Вернуть доску к началу хода" aria-label="Отменить ходы этого хода">↩️ Отмена</button>
     <button id="btnEnd" class="ctl" onclick="send('end_turn')"
             title="Передать ход сопернику" aria-label="Завершить ход">✅ Готово</button>
+
+    <button id="online-btn" onclick="openOnline()" title="Кто сейчас в игре">👥 0</button>
 </div>
 
 <script>
@@ -231,6 +318,7 @@
     const userId = tg?.initDataUnsafe?.user?.id || Math.floor(Math.random() * 100000);
 
     const stage = document.getElementById("stage");
+    const board = document.getElementById("board");
     const checkersLayer = document.getElementById("checkers-layer");
     const zonesLayer = document.getElementById("zones-layer");
 
@@ -309,7 +397,12 @@
                 setStatus("⚠️ " + msg.msg);
                 return;
             }
-            if (msg.type === "role") myRole = msg.role;
+            if (msg.type === "role") {
+                myRole = msg.role;
+                // Чёрные играют «от себя»: доска поворачивается на 180°,
+                // дом и лоток оказываются справа внизу, как у белых.
+                board.classList.toggle("flipped", myRole === -1);
+            }
             if (msg.type === "state") {
                 state = msg;
                 // Если выбранная ранее шашка больше не может ходить, сбрасываем выделение
@@ -508,7 +601,123 @@
         document.getElementById("win-banner").style.display = "none";
     }
 
+    // ---------- Кто онлайн и приглашения ----------
+    let lobbyWs = null;
+    let players = [];
+    let incomingChallenge = null;
+    let toastTimer = null;
+
+    function myName() {
+        return tg?.initDataUnsafe?.user?.first_name || "Игрок";
+    }
+
+    function connectLobby() {
+        const proto = location.protocol === "https:" ? "wss" : "ws";
+        lobbyWs = new WebSocket(`${proto}://${location.host}/ws/lobby/${userId}`);
+
+        lobbyWs.onopen = () => {
+            lobbyWs.send(JSON.stringify({ action: "hello", name: myName() }));
+        };
+
+        lobbyWs.onmessage = (e) => {
+            const msg = JSON.parse(e.data);
+            if (msg.type === "lobby") {
+                players = msg.players;
+                renderLobby();
+            } else if (msg.type === "challenge") {
+                showChallenge(msg);
+            } else if (msg.type === "challenge_failed") {
+                toast(msg.reason || "Не получилось пригласить");
+            } else if (msg.type === "challenge_declined") {
+                toast("Соперник отклонил приглашение");
+            } else if (msg.type === "game") {
+                location.href = `/?room=${msg.room}`;
+            }
+        };
+
+        lobbyWs.onclose = () => setTimeout(connectLobby, 3000);
+    }
+
+    function renderLobby() {
+        const badge = document.getElementById("online-btn");
+        if (badge) badge.textContent = `👥 ${players.length}`;
+
+        const box = document.getElementById("players");
+        if (!box) return;
+        box.innerHTML = "";
+
+        if (!players.length) {
+            box.textContent = "Пока никого — позовите друга по ссылке из бота.";
+            return;
+        }
+
+        players.forEach((p) => {
+            const row = document.createElement("div");
+            row.className = "player-row";
+
+            const info = document.createElement("div");
+            const name = document.createElement("div");
+            name.className = "name";
+            name.textContent = p.id === userId ? `${p.name} (вы)` : p.name;
+            const status = document.createElement("div");
+            status.className = "status";
+            status.textContent = p.room ? "уже играет" : "свободен";
+            info.append(name, status);
+            row.appendChild(info);
+
+            if (p.id !== userId) {
+                const btn = document.createElement("button");
+                btn.textContent = p.room ? "Занят" : "Пригласить";
+                btn.disabled = Boolean(p.room);
+                btn.onclick = () => challenge(p.id);
+                row.appendChild(btn);
+            }
+            box.appendChild(row);
+        });
+    }
+
+    function challenge(to) {
+        if (lobbyWs && lobbyWs.readyState === WebSocket.OPEN) {
+            lobbyWs.send(JSON.stringify({ action: "challenge", to }));
+            toast("Приглашение отправлено");
+        } else {
+            toast("Нет связи — попробуйте ещё раз");
+        }
+    }
+
+    function openOnline() {
+        document.getElementById("online-panel").classList.add("open");
+    }
+
+    function closeOnline() {
+        document.getElementById("online-panel").classList.remove("open");
+    }
+
+    function showChallenge(msg) {
+        incomingChallenge = msg.id;
+        document.getElementById("challenger").textContent = msg.from.name;
+        document.getElementById("challenge").classList.add("open");
+        if (tg?.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
+    }
+
+    function answerChallenge(accept) {
+        document.getElementById("challenge").classList.remove("open");
+        if (incomingChallenge && lobbyWs && lobbyWs.readyState === WebSocket.OPEN) {
+            lobbyWs.send(JSON.stringify({ action: "answer", id: incomingChallenge, accept }));
+        }
+        incomingChallenge = null;
+    }
+
+    function toast(text) {
+        const el = document.getElementById("toast");
+        el.textContent = text;
+        el.style.display = "block";
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { el.style.display = "none"; }, 2500);
+    }
+
     connect();
+    connectLobby();
 </script>
 
 <div id="win-banner">
@@ -518,6 +727,26 @@
         <button onclick="closeWin()">Закрыть</button>
     </div>
 </div>
+
+<div id="online-panel">
+    <div class="sheet">
+        <h3>Кто сейчас в игре</h3>
+        <div id="players">Пока никого…</div>
+        <button class="close" onclick="closeOnline()">Закрыть</button>
+    </div>
+</div>
+
+<div id="challenge">
+    <div class="challenge-card">
+        <div><b id="challenger">Игрок</b> приглашает сыграть</div>
+        <div class="row">
+            <button id="accept" onclick="answerChallenge(true)">Принять</button>
+            <button id="decline" onclick="answerChallenge(false)">Отклонить</button>
+        </div>
+    </div>
+</div>
+
+<div id="toast"></div>
 
 </body>
 </html>
