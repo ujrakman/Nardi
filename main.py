@@ -48,6 +48,7 @@ class GameRoom:
         self.game = LongNardyGame()
         self.sockets: Dict[int, WebSocket] = {}  # tg_user_id -> WebSocket
         self.turn_start_board = []
+        self.last_move: Optional[dict] = None
         self.auto_end_task: Optional[asyncio.Task] = None
 
     def cancel_auto_end(self) -> None:
@@ -93,7 +94,8 @@ class GameRoom:
             "can_end_turn": self.game.is_turn_complete() and self.game.dice != (0, 0),
             "winner": self.game.winner,
             "win_type": self.game.win_type,
-            "guest_joined": self.guest_id is not None
+            "guest_joined": self.guest_id is not None,
+            "last_move": self.last_move,
         }
         msg = json.dumps(state)
         for ws in list(self.sockets.values()):
@@ -599,6 +601,7 @@ async def ws_endpoint(websocket: WebSocket, room_id: str, user_id: int):
             if action == "roll" and room.game.dice == (0, 0):
                 room.game.roll_dice()
                 room.turn_start_board = list(room.game.board)
+                room.last_move = None
                 await room.broadcast()
                 # ходов нет вовсе — ход передаётся сам, кнопки «Готово» больше нет
                 if room.game.is_turn_complete():
@@ -610,6 +613,7 @@ async def ws_endpoint(websocket: WebSocket, room_id: str, user_id: int):
                 except (KeyError, TypeError, ValueError):
                     continue
                 if room.game.make_step(src_pos, dst_pos):
+                    room.last_move = {"src": src_pos, "dst": dst_pos, "by": room.game.current_player}
                     await room.broadcast()
                     if room.game.winner is None and room.game.is_turn_complete():
                         # короткая пауза, чтобы игрок успел нажать «Отмена»
@@ -618,6 +622,7 @@ async def ws_endpoint(websocket: WebSocket, room_id: str, user_id: int):
             elif action == "undo" and room.game.current_turn_steps:
                 room.cancel_auto_end()
                 room.game.board = list(room.turn_start_board)
+                room.last_move = None
                 saved_dice = room.game.dice
                 is_first = room.game.turn_number == 2
                 room.game.current_turn_steps = []
