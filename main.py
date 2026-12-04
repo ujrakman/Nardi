@@ -619,9 +619,9 @@ async def ws_endpoint(websocket: WebSocket, room_id: str, user_id: int):
                 room.cancel_auto_end()
                 room.game.board = list(room.turn_start_board)
                 saved_dice = room.game.dice
-                is_first = room.game.turn_number <= 2
+                is_first = room.game.turn_number == 2
                 room.game.current_turn_steps = []
-                moves = get_legal_moves(room.game._to_relative_board(), saved_dice, is_first)
+                moves = get_legal_moves(room.game._to_relative_board(), saved_dice, head_exception=is_first)
                 room.game.available_sequences = [
                     [(room.game._rel_to_global_pos(s), room.game._rel_to_global_pos(d)) for s, d in p]
                     for p, _ in moves
