@@ -34,7 +34,7 @@ def can_bear_off(board: List[int]) -> bool:
 def get_legal_moves(
     board: List[int],
     dice: Tuple[int, int],
-    is_first_turn: bool = False
+    head_exception: bool = False
 ) -> List[Tuple[List[Tuple[int, int]], List[int]]]:
     """
     Возвращает список легальных ходов в формате:
@@ -47,8 +47,10 @@ def get_legal_moves(
     else:
         dice_orders = [[d1, d2], [d2, d1]]
 
-    # Максимальное число шашек, которое можно снять с головы (индекс 0)
-    max_head_moves = 2 if (is_first_turn and d1 == d2 and d1 in (3, 4, 6)) else 1
+    # Правило головы: за ход снимается одна шашка. Исключение (две шашки при
+    # дубле 3-3, 4-4, 6-6) по правилам Минспорта действует только на первый
+    # бросок второго игрока — его и передаёт head_exception.
+    max_head_moves = 2 if (head_exception and d1 == d2 and d1 in (3, 4, 6)) else 1
 
     valid_states = {}
 
@@ -184,11 +186,11 @@ class LongNardyGame:
         self.dice = (random.randint(1, 6), random.randint(1, 6))
         self.current_turn_steps = []
 
-        is_first = self.turn_number <= 2
+        # Исключение по голове — только первый бросок второго игрока
+        head_exception = self.turn_number == 2
         rel_board = self._to_relative_board()
 
-        raw_moves = get_legal_moves(rel_board, self.dice, is_first_turn=is_first)
-
+        raw_moves = get_legal_moves(rel_board, self.dice, head_exception=head_exception)
         self.available_sequences = []
         for path, _ in raw_moves:
             global_path = [
