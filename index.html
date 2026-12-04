@@ -238,10 +238,12 @@
     const STAGE_ASPECT = 1703 / 2164;          // 0.787 — пропорции board.jpg
     const CHECKER_W = 5.6;                      // диаметр шашки, % ширины сцены
     const CHECKER_H = CHECKER_W * STAGE_ASPECT; // тот же диаметр, % высоты сцены
-    const POINT_BASE_Y = { bottom: 71.164, top: 28.564 };
+    // Базовые линии треугольников — по пикселям board.jpg, а не по подписям markup.json:
+    // подписи стоят внутри треугольников, из-за них шашки «висели» над основанием.
+    const POINT_BASE_Y = { bottom: 74.2, top: 24.0 };
     const TRAY_Y = 54.964;
     const TRAY_X = { white: 96.15, black: 4.05 }; // Д2 справа — белые, Д1 слева — чёрные
-    const STACK_SPAN = 26;                      // свободная высота стопки на пункте, % высоты
+    const STACK_SPAN = 17.5;                    // ход стопки: 15 шашек не выходят за вершину
     const TRAY_SPAN = 22;                       // свободная высота стопки в лотке, % высоты
 
     // x пунктов: нижний ряд (id 0..11) справа налево, верхний (id 12..23) слева направо.
@@ -394,10 +396,12 @@
 
     // ---------- Отрисовка ----------
     function drawStack(p, n, colorClass, selectedTop) {
-        // В лотке стопка центрируется по высоте, на пункте растёт от базовой линии.
+        // В лотке стопка центрируется по высоте, на пункте растёт от базовой линии внутрь треугольника.
         const span = p.tray ? TRAY_SPAN : STACK_SPAN;
         const step = n > 1 ? Math.min(CHECKER_H * 0.95, span / (n - 1)) : 0;
-        const startY = p.tray ? p.y - (n - 1) * step / 2 : p.y;
+        const startY = p.tray
+            ? p.y - (n - 1) * step / 2
+            : p.y + p.dir * CHECKER_H / 2;
 
         for (let i = 0; i < n; i++) {
             const el = document.createElement("div");
