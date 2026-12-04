@@ -59,18 +59,15 @@ def get_legal_moves(
         path: List[Tuple[int, int]],
         used_sum: int
     ):
-        if path:
-            state_key = tuple(curr_board)
-            steps_count = len(path)
-            if state_key not in valid_states or steps_count > valid_states[state_key][0]:
-                valid_states[state_key] = (steps_count, used_sum, path)
-
         if not rem_dice:
+            if path:
+                valid_states.setdefault(tuple(curr_board), []).append((len(path), used_sum, path))
             return
 
         die = rem_dice[0]
         next_dice = rem_dice[1:]
         bear_off_allowed = can_bear_off(curr_board)
+        moved = False
 
         for src in range(24):
             if curr_board[src] <= 0:
@@ -89,6 +86,7 @@ def get_legal_moves(
                     dfs(curr_board, next_dice, new_head_used, path + [(src, dst)], used_sum + die)
                     curr_board[dst] -= 1
                     curr_board[src] += 1
+                    moved = True
 
             # 2. Выброс шашки из дома
             elif bear_off_allowed:
@@ -97,6 +95,11 @@ def get_legal_moves(
                     curr_board[src] -= 1
                     dfs(curr_board, next_dice, new_head_used, path + [(src, 24)], used_sum + die)
                     curr_board[src] += 1
+                    moved = True
+
+        # Заря не сыграна ни одним ходом — ход заканчивается здесь.
+        if not moved and path:
+            valid_states.setdefault(tuple(curr_board), []).append((len(path), used_sum, path))
 
     for order in dice_orders:
         dfs(list(board), order, 0, [], 0)
@@ -104,22 +107,36 @@ def get_legal_moves(
     if not valid_states:
         return []
 
-    legal_states = {
-        state: info for state, info in valid_states.items()
+    # Все пути, ведущие к допустимым позициям: игрок должен иметь возможность
+    # выбрать любой законный маршрут, а не только тот, что нашёлся первым.
+    legal_paths = [
+        (steps, used_sum, path, state)
+        for state, variants in valid_states.items()
         if is_valid_6block(list(state))
-    }
+        for steps, used_sum, path in variants
+    ]
 
-    if not legal_states:
+    if not legal_paths:
         return []
 
-    max_steps = max(info[0] for info in legal_states.values())
-    best_states = {s: info for s, info in legal_states.items() if info[0] == max_steps}
+    max_steps = max(item[0] for item in legal_paths)
+    best_paths = [item for item in legal_paths if item[0] == max_steps]
 
     if d1 != d2 and max_steps == 1:
-        max_die_sum = max(info[1] for info in best_states.values())
-        best_states = {s: info for s, info in best_states.items() if info[1] == max_die_sum}
+        max_die_sum = max(item[1] for item in best_paths)
+        best_paths = [item for item in best_paths if item[1] == max_die_sum]
 
-    return [(info[2], list(state)) for state, info in best_states.items()]
+    # Один и тот же маршрут мог встретиться в обоих порядках зар — убираем дубли.
+    seen = set()
+    moves = []
+    for _steps, _sum, path, state in best_paths:
+        key = tuple(path)
+        if key in seen:
+            continue
+        seen.add(key)
+        moves.append((path, list(state)))
+
+    return moves
 
 
 class LongNardyGame:
