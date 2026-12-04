@@ -6,85 +6,87 @@
     <title>Длинные нарды</title>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <style>
+        /* Единица масштаба интерфейса: 1% ширины сцены.
+           Значение выставляет JS; запасное — 1% ширины окна. */
+        :root { --u: 1vw; }
+
         * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
         html, body { width: 100%; height: 100%; }
         body {
-            margin: 0; padding: 0;
-            background: #111;
-            min-height: 100vh;
-            min-height: 100dvh;
+            margin: 0;
+            height: 100vh;
+            height: 100dvh;
+            background: #16110d;
+            overflow: hidden;
             display: flex;
-            flex-direction: column;
             align-items: center;
-            justify-content: flex-start;
-            overflow-x: hidden;
-            overflow-y: auto;
+            justify-content: center;
             font-family: system-ui, -apple-system, sans-serif;
         }
-        /* Вертикальная страница, но сама доска остаётся горизонтальной. */
-        .board-stage {
-            position: relative;
-            flex: 0 0 auto;
-            width: 100vw;
-            display: flex;
-            justify-content: center;
-            align-items: flex-start;
-            padding-top: max(6px, env(safe-area-inset-top));
+        /* Размытая копия фото по краям: поля вокруг доски не выглядят пустыми. */
+        #backdrop {
+            position: fixed;
+            inset: -10vmax;
+            z-index: 0;
+            background: #16110d url('/board.jpg') center/cover no-repeat;
+            filter: blur(26px) brightness(0.36);
+            pointer-events: none;
         }
-        #board-container {
+
+        /* Сцена — вся фотография доски целиком, без искажения пропорций (1703 × 2164).
+           Все элементы ниже размещены в процентах от неё по markup.json. */
+        #stage {
             position: relative;
+            z-index: 1;
             flex: 0 0 auto;
-            width: min(100vw, 90dvh);
-            aspect-ratio: 1.5 / 1;
+            width: min(100vw, 640px, calc(100vh * 0.787));
+            width: min(100vw, 640px, calc(100dvh * 0.787));
+            aspect-ratio: 1703 / 2164;
             background: url('/board.jpg') center/100% 100% no-repeat;
-            box-shadow: 0 0 25px rgba(0,0,0,0.8);
         }
+
         #checkers-layer, #zones-layer {
             position: absolute;
             inset: 0;
             width: 100%;
             height: 100%;
         }
-        /* Зоны клика по треугольникам */
+        #checkers-layer { z-index: 5; }
+        #zones-layer { z-index: 10; }
+
+        /* Зоны нажатия: пункты и лотки выброса. Ширина — чуть меньше шага пунктов (6.3%). */
         .point-zone {
             position: absolute;
-            width: 5.5%;
-            height: 40%;
             transform: translateX(-50%);
             cursor: pointer;
-            z-index: 10;
         }
-        .point-zone.bottom { bottom: 3%; }
-        .point-zone.top { top: 3%; }
-        .point-zone.bearoff { height: 42%; width: 5.5%; }
-
-        /* Подсветка доступных шашек и целей */
         .highlight-src::after {
             content: ''; position: absolute; inset: 0;
-            border: 2px solid #facc15; border-radius: 8px;
+            border: 2px solid #facc15; border-radius: calc(var(--u) * 1.6);
             background: rgba(250, 204, 21, 0.18);
         }
         .highlight-dst::after {
             content: ''; position: absolute; inset: 0;
-            border: 2px solid #4ade80; border-radius: 8px;
+            border: 2px solid #4ade80; border-radius: calc(var(--u) * 1.6);
             background: rgba(74, 222, 128, 0.32);
             animation: pulse 1.2s infinite;
         }
         @keyframes pulse { 0%, 100% { opacity: 0.7; } 50% { opacity: 1; } }
 
-        /* Сами шашки */
+        /* Шашки: диаметр — 5.6% ширины доски (шаг пунктов 6.3%). */
         .checker {
             position: absolute;
-            width: 4.6%;
-            aspect-ratio: 1 / 1;
+            width: calc(var(--u) * 5.6);
+            height: calc(var(--u) * 5.6);
             transform: translate(-50%, -50%);
             border-radius: 50%;
             pointer-events: none;
             z-index: 5;
             display: flex; align-items: center; justify-content: center;
-            font-weight: 800; font-size: clamp(10px, 2.2vh, 16px);
-            box-shadow: 0 3px 6px rgba(0,0,0,0.65), inset 0 2px 3px rgba(255,255,255,0.4);
-            transition: all 0.15s ease;
+            font-weight: 800; font-size: calc(var(--u) * 2.1);
+            box-shadow: 0 calc(var(--u) * 0.25) calc(var(--u) * 0.6) rgba(0,0,0,0.65),
+                        inset 0 calc(var(--u) * 0.18) calc(var(--u) * 0.28) rgba(255,255,255,0.4);
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
         }
         .checker.white {
             background: radial-gradient(circle at 35% 35%, #ffffff, #d4d4d8);
@@ -97,70 +99,77 @@
             color: #f4f4f5;
         }
         .checker.selected {
-            box-shadow: 0 0 0 3px #facc15, 0 5px 12px rgba(0,0,0,0.9);
+            box-shadow: 0 0 0 3px #facc15, 0 calc(var(--u) * 0.6) calc(var(--u) * 1.2) rgba(0,0,0,0.9);
             transform: translate(-50%, -50%) scale(1.12);
             z-index: 8;
         }
 
-        /* Панель управления расположена отдельно, под игровой доской. */
-        .hud-bar {
-            position: relative;
-            width: min(96vw, 560px);
-            flex: 1 1 auto;
-            min-height: 0;
-            display: flex; align-content: flex-start;
-            align-items: center; justify-content: center;
-            flex-wrap: wrap; gap: 9px;
-            margin: 0 auto;
-            padding: 10px 12px max(12px, env(safe-area-inset-bottom));
-            background: rgba(15, 15, 20, 0.96);
-            color: #fff;
-            font-size: clamp(11px, 2.3vh, 15px);
-            z-index: 20;
-        }
-        #status-text { flex: 1 0 100%; text-align: center; white-space: normal; }
-        .dice-box { justify-content: center; }
-        .hud-bar button { flex: 1 1 auto; min-width: 88px; }
-        .dice-box {
-            display: flex; gap: 6px; font-weight: bold;
-        }
-        .die {
-            width: clamp(24px, 5vh, 34px);
-            height: clamp(24px, 5vh, 34px);
-            background: #fff; color: #111;
-            border-radius: 6px;
+        /* Строка состояния — в верхней деревянной части доски (y = 1.6…8% по markup.json). */
+        #status-text {
+            position: absolute;
+            left: 8%; right: 8%; top: 1.6%; height: 6.4%;
             display: flex; align-items: center; justify-content: center;
-            font-size: clamp(14px, 3vh, 20px);
-            box-shadow: 0 2px 5px rgba(0,0,0,0.5);
+            overflow: hidden; text-align: center; white-space: nowrap; text-overflow: ellipsis;
+            color: #f8f3ea; font-size: calc(var(--u) * 2.9); font-weight: 600;
+            background: rgba(12, 9, 6, 0.55);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: calc(var(--u) * 3);
+            z-index: 30;
         }
-        button {
-            background: #2563eb; color: #fff; border: none;
-            min-height: 38px;
-            padding: 8px 14px; border-radius: 12px;
-            font-family: inherit; font-weight: 700; line-height: 1.15;
+
+        /* Кубики — на деревянной части сверху (33.4…66.8% по ширине). */
+        .dice-box { position: absolute; inset: 0; z-index: 30; pointer-events: none; }
+        .die {
+            position: absolute;
+            top: 9%;
+            width: 15%;
+            height: calc(var(--u) * 15);
+            background: #fdfbf7; color: #1a120b;
+            border-radius: calc(var(--u) * 1.2);
+            display: flex; align-items: center; justify-content: center;
+            font-size: calc(var(--u) * 5.2); font-weight: 800;
+            box-shadow: 0 calc(var(--u) * 0.6) calc(var(--u) * 1.4) rgba(0,0,0,0.55),
+                        inset 0 0 0 1px rgba(0,0,0,0.08);
+        }
+        #die1 { left: 33.4%; }
+        #die2 { left: 51.8%; }
+
+        /* Кнопки — в нижней деревянной части доски, как в markup.json. */
+        .ctl {
+            position: absolute;
+            z-index: 30;
+            border: none;
+            border-radius: calc(var(--u) * 1.6);
+            color: #fff;
+            font-family: inherit; font-weight: 700; line-height: 1.1;
+            font-size: calc(var(--u) * 3.4);
+            padding: 0 1%;
+            white-space: nowrap;
             cursor: pointer;
-            font-size: clamp(11px, 2.2vh, 14px);
             transition: transform 0.1s ease, filter 0.15s ease;
+            box-shadow: 0 calc(var(--u) * 0.8) calc(var(--u) * 1.6) rgba(0,0,0,0.45);
         }
-        button:active:not(:disabled) { transform: scale(0.96); }
-        button:focus-visible { outline: 2px solid #facc15; outline-offset: 2px; }
-        button:disabled { opacity: 0.35; cursor: default; }
-        button.btn-end { background: #16a34a; }
-        button.btn-undo { background: #d97706; }
+        .ctl:active:not(:disabled) { transform: scale(0.96); }
+        .ctl:focus-visible { outline: 2px solid #facc15; outline-offset: 2px; }
+        .ctl:disabled { opacity: 0.4; cursor: default; }
+        #btnRoll {
+            left: 38%; top: 79%; width: 24%; height: 18.9%;
+            font-size: calc(var(--u) * 4.6);
+            background: #2563eb;
+        }
+        #btnUndo {
+            left: 6.9%; top: 85%; width: 24%; height: 7%;
+            background: #d97706;
+        }
+        #btnEnd {
+            left: 69%; top: 85%; width: 24%; height: 7%;
+            background: #16a34a;
+        }
         /* Подсказка: именно эту кнопку нужно нажать сейчас */
-        button.attention { animation: attention 1.4s ease-in-out infinite; }
+        .ctl.attention { animation: attention 1.4s ease-in-out infinite; }
         @keyframes attention {
-            0%, 100% { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0); }
-            50% { box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.55); }
-        }
-        /* Компактная компоновка на небольших экранах. */
-        @media (max-height: 520px) {
-            .hud-bar { gap: 6px; padding: 5px 8px; }
-            button { min-height: 34px; padding: 6px 10px; }
-        }
-        @media (max-width: 360px) {
-            .hud-bar { gap: 6px; padding-left: 6px; padding-right: 6px; }
-            .hud-bar button { min-width: 76px; padding-left: 7px; padding-right: 7px; }
+            0%, 100% { box-shadow: 0 calc(var(--u) * 0.8) calc(var(--u) * 1.6) rgba(0,0,0,0.45); }
+            50% { box-shadow: 0 0 0 calc(var(--u) * 0.8) rgba(250, 204, 21, 0.6); }
         }
 
         /* Баннер победы */
@@ -177,28 +186,33 @@
         }
         .win-title { font-size: clamp(18px, 5vh, 28px); font-weight: 800; }
         .win-sub { font-size: clamp(13px, 3vh, 18px); opacity: 0.85; }
+        .win-card button {
+            background: #2563eb; color: #fff; border: none; border-radius: 12px;
+            min-height: 40px; padding: 8px 16px; font-family: inherit; font-weight: 700;
+            font-size: 15px; cursor: pointer;
+        }
     </style>
 </head>
 <body>
 
-<div class="board-stage">
-    <div id="board-container">
-        <div id="checkers-layer"></div>
-        <div id="zones-layer"></div>
-    </div>
-</div>
+<div id="backdrop"></div>
 
-<div class="hud-bar">
-    <span id="status-text">Подключение...</span>
+<div id="stage">
+    <div id="checkers-layer"></div>
+    <div id="zones-layer"></div>
+
+    <div id="status-text">Подключение…</div>
+
     <div class="dice-box">
         <div class="die" id="die1">-</div>
         <div class="die" id="die2">-</div>
     </div>
-    <button id="btnRoll" onclick="send('roll')"
+
+    <button id="btnRoll" class="ctl" onclick="send('roll')"
             title="Бросить кубики" aria-label="Бросить кубики">🎲 Бросок</button>
-    <button id="btnUndo" class="btn-undo" onclick="send('undo')"
+    <button id="btnUndo" class="ctl" onclick="send('undo')"
             title="Вернуть доску к началу хода" aria-label="Отменить ходы этого хода">↩️ Отмена</button>
-    <button id="btnEnd" class="btn-end" onclick="send('end_turn')"
+    <button id="btnEnd" class="ctl" onclick="send('end_turn')"
             title="Передать ход сопернику" aria-label="Завершить ход">✅ Готово</button>
 </div>
 
@@ -208,42 +222,41 @@
     if (tg) {
         tg.ready();
         tg.expand();
-        // Не блокируем ориентацию: интерфейс рассчитан на вертикальный экран.
+        // Свайп вниз не должен сворачивать мини-приложение при нажатии нижних кнопок
+        tg.disableVerticalSwipes?.();
     }
 
     const params = new URLSearchParams(window.location.search);
     const roomId = params.get("room") || "test";
     const userId = tg?.initDataUnsafe?.user?.id || Math.floor(Math.random() * 100000);
 
-    // Ваши исправленные координаты 24 пунктов + 2 зон выброса
-    const POINTS = [
-        { id: 0,  x: 88.35, y: 91.47, dir: -1 },
-        { id: 1,  x: 82.01, y: 91.47, dir: -1 },
-        { id: 2,  x: 75.67, y: 91.47, dir: -1 },
-        { id: 3,  x: 69.23, y: 91.47, dir: -1 },
-        { id: 4,  x: 62.78, y: 91.47, dir: -1 },
-        { id: 5,  x: 56.44, y: 91.47, dir: -1 },
-        { id: 6,  x: 43.45, y: 91.47, dir: -1 },
-        { id: 7,  x: 36.90, y: 91.47, dir: -1 },
-        { id: 8,  x: 30.67, y: 91.47, dir: -1 },
-        { id: 9,  x: 24.22, y: 91.47, dir: -1 },
-        { id: 10, x: 17.78, y: 91.47, dir: -1 },
-        { id: 11, x: 11.33, y: 91.47, dir: -1 },
-        { id: 12, x: 11.33, y: 8.17,  dir: 1 },
-        { id: 13, x: 17.99, y: 8.17,  dir: 1 },
-        { id: 14, x: 24.22, y: 8.17,  dir: 1 },
-        { id: 15, x: 30.45, y: 8.17,  dir: 1 },
-        { id: 16, x: 37.00, y: 8.17,  dir: 1 },
-        { id: 17, x: 43.45, y: 8.17,  dir: 1 },
-        { id: 18, x: 56.66, y: 8.17,  dir: 1 },
-        { id: 19, x: 62.78, y: 8.17,  dir: 1 },
-        { id: 20, x: 69.33, y: 8.17,  dir: 1 },
-        { id: 21, x: 75.67, y: 8.17,  dir: 1 },
-        { id: 22, x: 81.79, y: 8.17,  dir: 1 },
-        { id: 23, x: 88.45, y: 8.17,  dir: 1 },
-        { id: 24, x: 95.87, y: 91.47, dir: -1 }, // Зона выброса Белых
-        { id: 25, x: 3.92,  y: 8.17,  dir: 1 }   // Зона выброса Чёрных
-    ];
+    const stage = document.getElementById("stage");
+    const checkersLayer = document.getElementById("checkers-layer");
+    const zonesLayer = document.getElementById("zones-layer");
+
+    // ---------- Геометрия (всё в % от сцены, координаты из markup.json) ----------
+    const STAGE_ASPECT = 1703 / 2164;          // 0.787 — пропорции board.jpg
+    const CHECKER_W = 5.6;                      // диаметр шашки, % ширины сцены
+    const CHECKER_H = CHECKER_W * STAGE_ASPECT; // тот же диаметр, % высоты сцены
+    const POINT_BASE_Y = { bottom: 71.164, top: 28.564 };
+    const TRAY_Y = 54.964;
+    const TRAY_X = { white: 96.15, black: 4.05 }; // Д2 справа — белые, Д1 слева — чёрные
+    const STACK_SPAN = 26;                      // свободная высота стопки на пункте, % высоты
+    const TRAY_SPAN = 22;                       // свободная высота стопки в лотке, % высоты
+
+    // x пунктов: нижний ряд (id 0..11) справа налево, верхний (id 12..23) слева направо.
+    const BOTTOM_X = [88.70, 82.35, 75.95, 69.55, 63.10, 56.40, 43.60, 37.20, 30.75, 24.35, 17.95, 11.65];
+    const TOP_X    = [11.50, 17.95, 24.35, 30.75, 37.20, 43.60, 56.60, 63.00, 69.45, 75.75, 82.15, 88.55];
+
+    const POINTS = [];
+    BOTTOM_X.forEach((x, i) => POINTS.push({ id: i, x, y: POINT_BASE_Y.bottom, dir: -1 }));
+    TOP_X.forEach((x, i) => POINTS.push({ id: 12 + i, x, y: POINT_BASE_Y.top, dir: 1 }));
+    POINTS.push({ id: 24, x: TRAY_X.white, y: TRAY_Y, dir: 1, tray: true });  // лоток белых
+    POINTS.push({ id: 25, x: TRAY_X.black, y: TRAY_Y, dir: 1, tray: true });  // лоток чёрных
+
+    const ZONE_HALF_W = 3.1;   // половина ширины зоны пункта, % ширины сцены
+    const POINT_ZONE_H = 36;   // высота зоны пункта, % высоты сцены
+    const TRAY_ZONE_H = 40;
 
     let ws = null;
     let myRole = 0;
@@ -254,12 +267,20 @@
     let reconnectDelay = 1000;
     let pingTimer = null;
 
-    const CHECKER_H = 4.6 * 1.5;   // высота шашки в % от высоты доски (ширина 4.6% × соотношение 1.5)
-    const STACK_SPAN = 36;         // максимальная высота стопки в % от высоты доски
     const TOTAL_CHECKERS = 15;
 
-    const checkersLayer = document.getElementById("checkers-layer");
-    const zonesLayer = document.getElementById("zones-layer");
+    // 1% ширины сцены в пикселях: от него считаются все размеры шрифтов и шашек.
+    // Высота задаётся здесь же — страховка для браузеров без aspect-ratio.
+    function updateUnit() {
+        const w = stage.clientWidth;
+        if (!w) return;
+        stage.style.setProperty("--u", (w / 100) + "px");
+        stage.style.height = (w * 2164 / 1703) + "px";
+    }
+    updateUnit();
+    window.addEventListener("resize", updateUnit);
+    window.addEventListener("orientationchange", () => setTimeout(updateUnit, 150));
+    if (window.ResizeObserver) new ResizeObserver(updateUnit).observe(stage);
 
     function setStatus(text) {
         document.getElementById("status-text").innerText = text;
@@ -313,7 +334,7 @@
     }
 
     // ---------- Зоны клика ----------
-    // Сервер для выброса всегда использует 24. На доске у Белых зона 24, у Чёрных — 25.
+    // Сервер для выброса всегда использует 24. На доске у Белых лоток 24, у Чёрных — 25.
     function serverToZone(p) {
         if (p === 24) return state.current_player === 1 ? 24 : 25;
         return p;
@@ -321,8 +342,17 @@
 
     const zoneEls = POINTS.map(p => {
         const z = document.createElement("div");
-        z.className = "point-zone " + (p.y < 50 ? "top" : "bottom") + (p.id >= 24 ? " bearoff" : "");
+        z.className = "point-zone";
         z.style.left = p.x + "%";
+        if (p.tray) {
+            z.style.width = 8.2 + "%";
+            z.style.top = (TRAY_Y - TRAY_ZONE_H / 2) + "%";
+            z.style.height = TRAY_ZONE_H + "%";
+        } else {
+            z.style.width = (ZONE_HALF_W * 2) + "%";
+            z.style.height = POINT_ZONE_H + "%";
+            z.style.top = (p.dir === -1 ? 40 : 24) + "%";
+        }
         z.dataset.zone = p.id;
         z.onclick = () => handleZoneClick(p.id);
         zonesLayer.appendChild(z);
@@ -364,12 +394,16 @@
 
     // ---------- Отрисовка ----------
     function drawStack(p, n, colorClass, selectedTop) {
-        const step = n > 1 ? Math.min(CHECKER_H, STACK_SPAN / (n - 1)) : 0;
+        // В лотке стопка центрируется по высоте, на пункте растёт от базовой линии.
+        const span = p.tray ? TRAY_SPAN : STACK_SPAN;
+        const step = n > 1 ? Math.min(CHECKER_H * 0.95, span / (n - 1)) : 0;
+        const startY = p.tray ? p.y - (n - 1) * step / 2 : p.y;
+
         for (let i = 0; i < n; i++) {
             const el = document.createElement("div");
             el.className = "checker " + colorClass;
             el.style.left = p.x + "%";
-            el.style.top = (p.y + p.dir * step * i) + "%";
+            el.style.top = (startY + p.dir * step * i) + "%";
             if (i === n - 1) {
                 if (n > 5) el.textContent = n;
                 if (selectedTop) el.classList.add("selected");
@@ -391,7 +425,7 @@
         else if (state.dice[0] === 0) turnStr = "Нажмите «Бросок»";
         else if (state.can_end_turn) turnStr = "Нажмите «Готово»";
         else turnStr = "Выберите шашку";
-        setStatus(`${roleStr} | ${turnStr}`);
+        setStatus(`${roleStr} · ${turnStr}`);
 
         document.getElementById("die1").innerText = state.dice[0] || "-";
         document.getElementById("die2").innerText = state.dice[1] || "-";
