@@ -117,7 +117,7 @@
         /* Строка состояния — в верхней деревянной части доски (y = 1.6…8% по markup.json). */
         #status-text {
             position: absolute;
-            left: 8%; right: 24%; top: 1.6%; height: 6.4%;
+            left: 8%; right: 8%; top: 1.6%; height: 6.4%;
             display: flex; align-items: center; justify-content: center;
             overflow: hidden; text-align: center; white-space: nowrap; text-overflow: ellipsis;
             color: #f8f3ea; font-size: calc(var(--u) * 2.9); font-weight: 600;
@@ -127,18 +127,9 @@
             z-index: 30;
         }
 
-        /* Кнопка «Онлайн» — правый верхний угол сцены, рядом со строкой состояния */
+        /* Кнопка «Онлайн» — в нижнем ряду, где раньше была «Готово»: ход теперь передаётся сам */
         #online-btn {
-            position: absolute;
-            left: 78%; right: 6%; top: 1.6%; height: 6.4%;
-            z-index: 30;
-            border: 1px solid rgba(255, 255, 255, 0.12);
-            border-radius: calc(var(--u) * 3);
-            background: rgba(12, 9, 6, 0.55);
-            color: #f8f3ea;
-            font-family: inherit; font-weight: 700;
-            font-size: calc(var(--u) * 2.9);
-            display: flex; align-items: center; justify-content: center;
+            background: #334155;
         }
 
         /* Панель «кто онлайн» */
@@ -244,9 +235,8 @@
             left: 6.9%; top: 85%; width: 24%; height: 7%;
             background: #d97706;
         }
-        #btnEnd {
+        #online-btn {
             left: 69%; top: 85%; width: 24%; height: 7%;
-            background: #16a34a;
         }
         /* Подсказка: именно эту кнопку нужно нажать сейчас */
         .ctl.attention { animation: attention 1.4s ease-in-out infinite; }
@@ -297,10 +287,7 @@
             title="Бросить кубики" aria-label="Бросить кубики">🎲 Бросок</button>
     <button id="btnUndo" class="ctl" onclick="send('undo')"
             title="Вернуть доску к началу хода" aria-label="Отменить ходы этого хода">↩️ Отмена</button>
-    <button id="btnEnd" class="ctl" onclick="send('end_turn')"
-            title="Передать ход сопернику" aria-label="Завершить ход">✅ Готово</button>
-
-    <button id="online-btn" onclick="openOnline()" title="Кто сейчас в игре">👥 0</button>
+    <button id="online-btn" class="ctl" onclick="openOnline()" title="Кто сейчас в игре">👥 0</button>
 </div>
 
 <script>
@@ -328,7 +315,10 @@
     const CHECKER_H = CHECKER_W * STAGE_ASPECT; // тот же диаметр, % высоты сцены
     // Базовые линии треугольников — по пикселям board.jpg, а не по подписям markup.json:
     // подписи стоят внутри треугольников, из-за них шашки «висели» над основанием.
-    const POINT_BASE_Y = { bottom: 74.2, top: 24.0 };
+    // Основания треугольников по пикселям board.jpg. Ряды поменяны местами
+    // относительно markup.json: так шашки идут по кругу против часовой стрелки —
+    // голова белых сверху справа, дом снизу справа, как на настоящей доске.
+    const POINT_Y = { head: 25.8, home: 76.0 };
     const TRAY_Y = 54.964;
     const TRAY_X = { white: 96.15, black: 4.05 }; // Д2 справа — белые, Д1 слева — чёрные
     const STACK_SPAN = 17.5;                    // ход стопки: 15 шашек не выходят за вершину
@@ -339,8 +329,8 @@
     const TOP_X    = [11.50, 17.95, 24.35, 30.75, 37.20, 43.60, 56.60, 63.00, 69.45, 75.75, 82.15, 88.55];
 
     const POINTS = [];
-    BOTTOM_X.forEach((x, i) => POINTS.push({ id: i, x, y: POINT_BASE_Y.bottom, dir: -1 }));
-    TOP_X.forEach((x, i) => POINTS.push({ id: 12 + i, x, y: POINT_BASE_Y.top, dir: 1 }));
+    BOTTOM_X.forEach((x, i) => POINTS.push({ id: i, x, y: POINT_Y.head, dir: 1 }));
+    TOP_X.forEach((x, i) => POINTS.push({ id: 12 + i, x, y: POINT_Y.home, dir: -1 }));
     POINTS.push({ id: 24, x: TRAY_X.white, y: TRAY_Y, dir: 1, tray: true });  // лоток белых
     POINTS.push({ id: 25, x: TRAY_X.black, y: TRAY_Y, dir: 1, tray: true });  // лоток чёрных
 
@@ -520,7 +510,7 @@
         else if (myRole === 0) turnStr = state.current_player === 1 ? "Ход белых" : "Ход чёрных";
         else if (!isMyTurn) turnStr = "Ход соперника";
         else if (state.dice[0] === 0) turnStr = "Нажмите «Бросок»";
-        else if (state.can_end_turn) turnStr = "Нажмите «Готово»";
+        else if (state.can_end_turn) turnStr = "Ход переходит сопернику…";
         else turnStr = "Выберите шашку";
         setStatus(`${roleStr} · ${turnStr}`);
 
@@ -529,15 +519,12 @@
 
         const rollBtn = document.getElementById("btnRoll");
         const undoBtn = document.getElementById("btnUndo");
-        const endBtn = document.getElementById("btnEnd");
 
         rollBtn.disabled = !isMyTurn || state.dice[0] !== 0 || !state.guest_joined;
-        endBtn.disabled = !isMyTurn || !state.can_end_turn;
         undoBtn.disabled = !isMyTurn || state.dice[0] === 0;
 
         // Подсказка: подсвечиваем кнопку, которую нужно нажать сейчас
         rollBtn.classList.toggle("attention", isMyTurn && state.guest_joined && state.dice[0] === 0);
-        endBtn.classList.toggle("attention", isMyTurn && state.can_end_turn);
 
         // --- Шашки ---
         checkersLayer.innerHTML = "";
